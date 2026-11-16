@@ -184,6 +184,22 @@
     .modal-controls .note { font-size: 11px; color: var(--muted); margin-top: -4px; }
     .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
+    /* ---------- Transform bar, frame drag, brush ---------- */
+    .transform-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center;
+        background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px;
+        font-size: 12px; color: var(--muted); max-width: 100%; }
+    .transform-bar[hidden] { display: none; }
+    .transform-bar button { padding: 5px 9px; }
+    .transform-bar button:disabled { opacity: .35; cursor: default; }
+    .transform-bar .tip { flex-basis: 100%; text-align: center; }
+    .frame-thumb { cursor: grab; }
+    .frame-thumb.dragging { opacity: .35; }
+    .frame-thumb.drop-before { box-shadow: -4px 0 0 0 var(--accent); }
+    .frame-thumb.drop-after { box-shadow: 4px 0 0 0 var(--accent); }
+    .field.disabled { opacity: .45; }
+    .field .brush-row { display: flex; align-items: center; gap: 8px; }
+    .field .brush-row input[type=range] { flex: 1; min-width: 0; }
+
     /* ---------- Responsive ---------- */
     @media (max-width: 980px) {
         .workspace { grid-template-columns: 1fr; }
@@ -205,11 +221,8 @@
         <button id="undoBtn">↩️ Undo</button>
         <button id="redoBtn">↪️ Redo</button>
         <button id="clearBtn" class="clear">🗑 Clear</button>
-        <button id="importJsBtn" class="js-import" title="Import a TXT/JS animation or an image (PNG, JPG, GIF, WebP)">⬆ Import</button>
-        <button id="exportBtn" title="PNG with background">⬇ PNG</button>
-        <button id="exportAlphaBtn" title="PNG with transparent background">⬇ PNG (transparent)</button>
-        <button id="exportJsBtn" class="js-export">⬇ JS</button>
-        <button id="exportTxtBtn" class="txt-export">⬇ TXT</button>
+        <button id="importJsBtn" class="js-import" title="Import a TXT or JS animation, or an image (PNG, JPG, GIF, WebP)">⬆ Import</button>
+        <button id="exportMainBtn" class="js-export" title="Export as PNG, GIF, JS or TXT">⬇ Export</button>
         <input type="file" id="importFile" accept=".js,.json,.txt,image/*">
     </div>
 </header>
@@ -229,6 +242,12 @@
                 <button id="rectTool">⬛ Rectangle <span class="key">R</span></button>
                 <button id="ellipseTool">⭕ Ellipse <span class="key">O</span></button>
                 <button id="handTool">✋ Pan <span class="key">H</span></button>
+                <button id="transformTool">🔀 Transform <span class="key">T</span></button>
+            </div>
+            <div class="field" id="brushField">
+                <label for="brushSize"><span id="brushLabel">Brush size</span>: <span id="brushVal">1</span></label>
+                <div class="brush-row"><input type="range" id="brushSize" min="1" max="16" value="1"></div>
+                <div class="check-row"><input type="checkbox" id="roundBrush"><label for="roundBrush">Round brush</label></div>
             </div>
             <div class="field">
                 <label for="colorPicker">Color</label>
@@ -266,6 +285,15 @@
             <button id="viewLargeBtn" title="Large canvas size">◻ Large</button>
             <button id="viewFullBtn" title="Full screen (F)">⛶ Full</button>
         </div>
+        <div class="transform-bar" id="transformBar" hidden>
+            <button id="tfRotL" title="Rotate 90° left">⟲ 90°</button>
+            <button id="tfRotR" title="Rotate 90° right">⟳ 90°</button>
+            <button id="tfFlipH" title="Flip horizontally">⇋ Flip H</button>
+            <button id="tfFlipV" title="Flip vertically">⇅ Flip V</button>
+            <button id="tfApply" class="js-import" title="Apply (Enter)">✓ Apply</button>
+            <button id="tfCancel" class="clear" title="Cancel (Esc)">✕ Cancel</button>
+            <div class="tip" id="tfTip"></div>
+        </div>
         <div class="viewport" id="viewport">
             <canvas id="pixelCanvas" width="512" height="512"></canvas>
         </div>
@@ -281,6 +309,8 @@
             <div class="frame-list" id="frameList"></div>
             <div class="timeline-controls">
                 <button id="addFrameBtn">➕ Add Frame</button>
+                <button id="frameLeftBtn" title="Move this frame earlier">◀ Move</button>
+                <button id="frameRightBtn" title="Move this frame later">Move ▶</button>
                 <button id="playBtn">▶️ Play</button>
                 <button id="stopBtn">⏹️ Stop</button>
                 <div class="fps">
@@ -318,6 +348,33 @@
     </aside>
 
 </main>
+
+<!-- Export dialog -->
+<div class="modal" id="exportModal" hidden>
+    <div class="modal-card" style="max-width:460px">
+        <h3>Export</h3>
+        <div class="modal-controls">
+            <div class="row"><label for="expFormat">Format</label>
+                <select id="expFormat">
+                    <option value="png">PNG image (current frame)</option>
+                    <option value="pngt">PNG, transparent background</option>
+                    <option value="gif">GIF animation</option>
+                    <option value="js">JS code (all frames)</option>
+                    <option value="txt">TXT (all frames, can be imported back)</option>
+                </select></div>
+            <div class="row" id="expScaleRow"><label for="expScale">Size</label>
+                <select id="expScale"></select>
+                <div class="note" id="expSizeNote"></div></div>
+            <div class="check-row" id="expLoopRow"><input type="checkbox" id="expLoop" checked><label for="expLoop">Loop forever</label></div>
+            <div class="check-row" id="expGifAlphaRow"><input type="checkbox" id="expGifAlpha"><label for="expGifAlpha">Transparent background</label></div>
+            <div class="note" id="expNote"></div>
+        </div>
+        <div class="modal-actions">
+            <button id="expCancel">Cancel</button>
+            <button id="expGo" class="js-export">Export</button>
+        </div>
+    </div>
+</div>
 
 <!-- Image import dialog -->
 <div class="modal" id="imgModal" hidden>
@@ -364,8 +421,6 @@ const bucketTool = document.getElementById('bucketTool');
 const undoBtn = document.getElementById('undoBtn');
 const clearBtn = document.getElementById('clearBtn');
 
-const exportBtn = document.getElementById('exportBtn');
-const exportJsBtn = document.getElementById('exportJsBtn');
 const importJsBtn = document.getElementById('importJsBtn');
 const importFile = document.getElementById('importFile');
 
@@ -391,7 +446,8 @@ const fillShapes = document.getElementById('fillShapes');
 const onionToggle = document.getElementById('onionToggle');
 const previewCanvas = document.getElementById('previewCanvas');
 const handTool = document.getElementById('handTool');
-const toolButtons = [drawTool, eraseTool, bucketTool, pickerTool, lineTool, rectTool, ellipseTool, handTool];
+const transformTool = document.getElementById('transformTool');
+const toolButtons = [drawTool, eraseTool, bucketTool, pickerTool, lineTool, rectTool, ellipseTool, handTool, transformTool];
 const SHAPE_TOOLS = ['line', 'rect', 'ellipse'];
 const viewport = document.getElementById('viewport');
 const zoomLabel = document.getElementById('zoomLabel');
@@ -413,6 +469,12 @@ let lastCell = null;
 let redoStack = [];
 let shapeStart = null;
 let shapeCells = [];
+let floatSel = null;      // transform tool: floating selection
+let marquee = null;       // transform tool: box being dragged
+let tfDrag = null;        // transform tool: active handle drag
+let hoverCell = null;     // brush footprint preview
+let brushSize = 1, eraseSize = 1;
+let dragFrom = null;      // frame being dragged in the timeline
 let zoomIndex = 0;
 let zoom = 1;
 let spaceHeld = false;
@@ -452,6 +514,7 @@ function cloneFrame(frame) {
 
 function initStudio() {
     stopAnimationPlayback();
+    floatSel = null; marquee = null; tfDrag = null;
     frames = [createNewFrameBlueprint()];
     currentFrameIndex = 0;
     resetHistory();
@@ -476,13 +539,14 @@ function applySnapshot(snap) {
 }
 
 function undo() {
+    if (floatSel) { cancelFloat(); return; }
     if (isPlaying || undoStack.length === 0) return;
     redoStack.push(cloneFrame(frames[currentFrameIndex]));
     applySnapshot(undoStack.pop());
 }
 
 function redo() {
-    if (isPlaying || redoStack.length === 0) return;
+    if (floatSel || isPlaying || redoStack.length === 0) return;
     undoStack.push(cloneFrame(frames[currentFrameIndex]));
     applySnapshot(redoStack.pop());
 }
@@ -561,6 +625,20 @@ function renderCanvas() {
             ctx.globalAlpha = 1;
         }
 
+        // Transform tool: floating pixels, box and handles
+        if (floatSel) drawFloatOverlay();
+        if (marquee && marquee.moved) drawMarquee();
+
+        // Brush footprint under the pointer
+        if (hoverCell && !isDrawing && (currentTool === 'draw' || currentTool === 'erase')) {
+            ctx.globalAlpha = 0.55;
+            ctx.fillStyle = currentTool === 'erase' ? '#ffffff' : colorPicker.value;
+            for (const [r, c] of expandMirror(dabCells(hoverCell.row, hoverCell.col, currentBrushSize()))) {
+                if (inBounds(r, c)) ctx.fillRect(c * cellSize, r * cellSize, cellSize, cellSize);
+            }
+            ctx.globalAlpha = 1;
+        }
+
         // Shape preview while dragging
         if (shapeStart && shapeCells.length) {
             ctx.globalAlpha = 0.75;
@@ -633,6 +711,39 @@ function inBounds(row, col) {
 function activePaintColor() {
     if (currentTool === 'erase') return currentLayer === 0 ? WHITE : CLEAR;
     return colorPicker.value.toLowerCase();
+}
+
+function currentBrushSize() { return currentTool === 'erase' ? eraseSize : brushSize; }
+
+// footprint of one brush dab centred on (row, col)
+function dabCells(row, col, size) {
+    if (size <= 1) return [[row, col]];
+    const half = (size - 1) / 2, start = Math.floor((size - 1) / 2);
+    const round = document.getElementById('roundBrush').checked;
+    const cells = [];
+    for (let i = 0; i < size; i++) {
+        for (let j = 0; j < size; j++) {
+            const dr = i - half, dc = j - half;
+            if (round && dr * dr + dc * dc > size * size / 4) continue;
+            cells.push([row - start + i, col - start + j]);
+        }
+    }
+    return cells;
+}
+
+// the cells a stroke segment covers (line between two cells, thickened by the brush)
+function strokeCells(from, row, col) {
+    const size = currentBrushSize();
+    const pts = from ? lineCells(from.row, from.col, row, col) : [[row, col]];
+    if (size <= 1) return pts;
+    const seen = new Set(), out = [];
+    for (const [r, c] of pts) {
+        for (const d of dabCells(r, c, size)) {
+            const key = d[0] * 1000 + d[1];
+            if (!seen.has(key)) { seen.add(key); out.push(d); }
+        }
+    }
+    return out;
 }
 
 function expandMirror(cells) {
@@ -724,6 +835,7 @@ function handlePointerDown(e) {
     }
     if (e.button !== 0) return;
     if (isPlaying) return;
+    if (currentTool === 'transform') { transformDown(e); return; }
     const { row, col } = getCell(e);
     if (!inBounds(row, col)) return;
 
@@ -751,7 +863,7 @@ function handlePointerDown(e) {
         return;
     }
 
-    paintCells(layerKey, [[row, col]], color);
+    paintCells(layerKey, strokeCells(null, row, col), color);
     lastCell = { row, col };
     renderCanvas();
     renderTimelineThumbs();
@@ -763,6 +875,7 @@ function handlePointerMove(e) {
         viewport.scrollTop = panStart.top - (e.clientY - panStart.y);
         return;
     }
+    if (tfDrag || marquee) { transformMove(e); return; }
     if (!isDrawing || isPlaying) return;
 
     if (shapeStart) {
@@ -777,7 +890,7 @@ function handlePointerMove(e) {
     if (!inBounds(row, col) || (row === lastCell.row && col === lastCell.col)) return;
 
     const layerKey = currentLayer === 0 ? 'layer1' : 'layer2';
-    paintCells(layerKey, lineCells(lastCell.row, lastCell.col, row, col), activePaintColor());
+    paintCells(layerKey, strokeCells(lastCell, row, col), activePaintColor());
     lastCell = { row, col };
     renderCanvas();
 }
@@ -788,6 +901,7 @@ function endStroke() {
         updateCursor();
         return;
     }
+    if (tfDrag || marquee) { transformUp(); return; }
     if (!isDrawing) return;
     isDrawing = false;
     if (shapeStart) {
@@ -857,6 +971,36 @@ function renderTimelineThumbs() {
     frames.forEach((frame, idx) => {
         const thumb = document.createElement('div');
         thumb.className = 'frame-thumb' + (idx === currentFrameIndex ? ' active' : '');
+        thumb.draggable = true;
+        thumb.addEventListener('dragstart', (e) => {
+            commitFloat();
+            stopAnimationPlayback();
+            dragFrom = idx;
+            thumb.classList.add('dragging');
+            e.dataTransfer.effectAllowed = 'move';
+            try { e.dataTransfer.setData('text/plain', String(idx)); } catch (_) {}
+        });
+        thumb.addEventListener('dragend', () => { dragFrom = null; clearDropMarks(); thumb.classList.remove('dragging'); });
+        thumb.addEventListener('dragover', (e) => {
+            if (dragFrom === null) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            const rect = thumb.getBoundingClientRect();
+            clearDropMarks();
+            thumb.classList.add((e.clientX - rect.left) > rect.width / 2 ? 'drop-after' : 'drop-before');
+        });
+        thumb.addEventListener('drop', (e) => {
+            if (dragFrom === null) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const rect = thumb.getBoundingClientRect();
+            let to = idx + ((e.clientX - rect.left) > rect.width / 2 ? 1 : 0);
+            if (to > dragFrom) to--;
+            const from = dragFrom;
+            dragFrom = null;
+            clearDropMarks();
+            moveFrame(from, to);
+        });
 
         const preview = document.createElement('canvas');
         preview.width = gridSize;
@@ -894,6 +1038,33 @@ function renderTimelineThumbs() {
         frameList.appendChild(thumb);
     });
 }
+
+function clearDropMarks() {
+    frameList.querySelectorAll('.drop-before, .drop-after').forEach(el => el.classList.remove('drop-before', 'drop-after'));
+}
+
+// move frame `from` so it ends up at index `to`; the selected frame stays selected
+function moveFrame(from, to) {
+    to = Math.max(0, Math.min(frames.length - 1, to));
+    if (from === to) return;
+    stopAnimationPlayback();
+    const [f] = frames.splice(from, 1);
+    frames.splice(to, 0, f);
+    if (currentFrameIndex === from) currentFrameIndex = to;
+    else if (from < currentFrameIndex && to >= currentFrameIndex) currentFrameIndex--;
+    else if (from > currentFrameIndex && to <= currentFrameIndex) currentFrameIndex++;
+    renderTimelineThumbs();
+    renderCanvas();
+}
+frameList.addEventListener('dragover', (e) => { if (dragFrom !== null) e.preventDefault(); });
+frameList.addEventListener('drop', (e) => {          // dropped past the last frame
+    if (dragFrom === null) return;
+    e.preventDefault();
+    const from = dragFrom; dragFrom = null; clearDropMarks();
+    moveFrame(from, frames.length - 1);
+});
+document.getElementById('frameLeftBtn').addEventListener('click', () => moveFrame(currentFrameIndex, currentFrameIndex - 1));
+document.getElementById('frameRightBtn').addEventListener('click', () => moveFrame(currentFrameIndex, currentFrameIndex + 1));
 
 addFrameBtn.addEventListener('click', () => {
     stopAnimationPlayback();
@@ -945,6 +1116,9 @@ fpsSlider.addEventListener('input', (e) => {
 function setTool(toolName, activeBtn) {
     currentTool = toolName;
     updateCursor();
+    syncBrushUI();
+    updateTransformBar();
+    renderCanvas();
     toolButtons.forEach(btn => btn.classList.remove('active'));
     activeBtn.classList.add('active');
 }
@@ -956,6 +1130,7 @@ lineTool.addEventListener('click', () => setTool('line', lineTool));
 rectTool.addEventListener('click', () => setTool('rect', rectTool));
 ellipseTool.addEventListener('click', () => setTool('ellipse', ellipseTool));
 handTool.addEventListener('click', () => setTool('hand', handTool));
+transformTool.addEventListener('click', () => setTool('transform', transformTool));
 mirrorToggle.addEventListener('change', renderCanvas);
 onionToggle.addEventListener('change', renderCanvas);
 
@@ -978,6 +1153,19 @@ redoBtn.addEventListener('click', redo);
 
 window.addEventListener('keydown', (e) => {
     if (!imgModal.hidden) { if (e.key === 'Escape') closeImgModal(); return; }
+    if (!exportModal.hidden) { if (e.key === 'Escape') closeExportModal(); return; }
+    if (floatSel) {
+        if (e.key === 'Enter') { e.preventDefault(); commitFloat(); return; }
+        if (e.key === 'Escape') { e.preventDefault(); cancelFloat(); return; }
+        const nudge = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+        if (nudge) {
+            e.preventDefault();
+            const k = e.shiftKey ? 8 : 1;
+            floatSel.cx += nudge[0] * k; floatSel.cy += nudge[1] * k;
+            renderCanvas();
+            return;
+        }
+    }
     if (e.code === 'Space') {
         e.preventDefault();
         if (!spaceHeld) { spaceHeld = true; updateCursor(); }
@@ -996,7 +1184,7 @@ window.addEventListener('keydown', (e) => {
         return;
     }
     if (!e.ctrlKey && !e.metaKey && !e.altKey && !isDrawing) {
-        const keyMap = { d: drawTool, e: eraseTool, g: bucketTool, i: pickerTool, l: lineTool, r: rectTool, o: ellipseTool, h: handTool };
+        const keyMap = { d: drawTool, e: eraseTool, g: bucketTool, i: pickerTool, l: lineTool, r: rectTool, o: ellipseTool, h: handTool, t: transformTool };
         if (keyMap[k]) {
             keyMap[k].click();
         } else if (k === 'm') {
@@ -1010,6 +1198,10 @@ window.addEventListener('keydown', (e) => {
             setZoom(0);
         } else if (k === 'f') {
             setViewMode(viewMode === 'full' ? 'large' : 'full');
+        } else if (k === '[') {
+            adjustBrush(-1);
+        } else if (k === ']') {
+            adjustBrush(1);
         }
     }
     if (e.key === 'Shift' && !shiftHeld) {
@@ -1063,28 +1255,21 @@ function downloadBlobFile(filename, blob) {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-function exportPng(transparent) {
-    const frame = frames[currentFrameIndex];
+// One colour per cell for a frame (layers merged). With `transparent`, the background is removed:
+// if layer 1 is a flat colour only layer 2 is kept, otherwise the edge-connected background colour goes.
+function flattenFrame(frame, transparent) {
     const n = gridSize;
     const comp = [];
     for (let r = 0; r < n; r++) {
         comp.push([]);
         for (let c = 0; c < n; c++) comp[r].push(compositeAt(frame, r, c));
     }
-
-    // Transparent mode. If layer 1 is a flat background, export only layer 2.
-    // Otherwise find the dominant colour along the edges (the background)
-    // and remove it wherever it is connected to the edge. Enclosed pixels such as
-    // white eyes stay, and so does artwork that touches the border in other colours.
     const clear = Array.from({ length: n }, () => Array(n).fill(false));
     const l1 = frame.layer1;
     const bgIsOwnLayer = l1.every(row => row.every(v => v === l1[0][0])) &&
         frame.layer2.some(row => row.some(v => v !== CLEAR));
     if (transparent && bgIsOwnLayer) {
-        // Background is its own flat layer: export just the artwork layer
-        for (let r = 0; r < n; r++) {
-            for (let c = 0; c < n; c++) clear[r][c] = frame.layer2[r][c] === CLEAR;
-        }
+        for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) clear[r][c] = frame.layer2[r][c] === CLEAR;
     } else if (transparent) {
         const counts = new Map();
         const border = [];
@@ -1099,17 +1284,23 @@ function exportPng(transparent) {
             stack.push([r + 1, c], [r - 1, c], [r, c + 1], [r, c - 1]);
         }
     }
+    return comp.map((row, r) => row.map((v, c) => (clear[r][c] || v === CLEAR) ? null : v));
+}
 
+function exportPng(transparent, scale) {
+    scale = scale || 1;
+    const n = gridSize;
+    const flat = flattenFrame(frames[currentFrameIndex], transparent);
     const out = document.createElement('canvas');
-    out.width = n;
-    out.height = n;
+    out.width = n * scale;
+    out.height = n * scale;
     const x = out.getContext('2d');
     let drawn = 0;
     for (let r = 0; r < n; r++) {
         for (let c = 0; c < n; c++) {
-            if (clear[r][c] || comp[r][c] === CLEAR) continue;
-            x.fillStyle = comp[r][c];
-            x.fillRect(c, r, 1, 1);
+            if (!flat[r][c]) continue;
+            x.fillStyle = flat[r][c];
+            x.fillRect(c * scale, r * scale, scale, scale);
             drawn++;
         }
     }
@@ -1118,12 +1309,118 @@ function exportPng(transparent) {
         return;
     }
     out.toBlob((blob) => {
-        if (blob) downloadBlobFile('pixel-sprite-' + n + 'x' + n + (transparent ? '-transparent' : '') + '.png', blob);
+        if (blob) downloadBlobFile('pixel-sprite-' + n + 'x' + n + (scale > 1 ? '-x' + scale : '') + (transparent ? '-transparent' : '') + '.png', blob);
     }, 'image/png');
 }
 
-exportBtn.addEventListener('click', () => exportPng(false));
-document.getElementById('exportAlphaBtn').addEventListener('click', () => exportPng(true));
+// ---------- GIF encoder (no libraries) ----------
+function lzwEncode(indices, minCodeSize) {
+    const clear = 1 << minCodeSize, eoi = clear + 1;
+    let codeSize = minCodeSize + 1, next = eoi + 1;
+    const out = [];
+    let cur = 0, shift = 0;
+    const emit = (code) => {
+        cur |= code << shift; shift += codeSize;
+        while (shift >= 8) { out.push(cur & 255); cur >>>= 8; shift -= 8; }
+    };
+    let table = new Map();
+    emit(clear);
+    let curCode = indices[0];
+    for (let i = 1; i < indices.length; i++) {
+        const k = indices[i];
+        const key = (curCode << 8) | k;
+        const found = table.get(key);
+        if (found === undefined) {
+            emit(curCode);
+            if (next === 4096) {                 // table full: restart
+                emit(clear); next = eoi + 1; codeSize = minCodeSize + 1; table = new Map();
+            } else {
+                if (next >= (1 << codeSize)) codeSize++;
+                table.set(key, next++);
+            }
+            curCode = k;
+        } else {
+            curCode = found;
+        }
+    }
+    emit(curCode);
+    emit(eoi);
+    if (shift > 0) out.push(cur & 255);
+    return out;
+}
+
+function buildGif(scale, loop, transparent) {
+    const n = gridSize, W = n * scale, H = n * scale;
+    const flats = frames.map(f => flattenFrame(f, transparent));
+    const hasTrans = flats.some(fl => fl.some(row => row.some(v => !v)));
+    // palette
+    const seen = new Set();
+    flats.forEach(fl => fl.forEach(row => row.forEach(v => { if (v) seen.add(v); })));
+    let colors = [...seen];
+    const maxColors = hasTrans ? 255 : 256;
+    const toIndex = new Map();
+    let palette;
+    if (colors.length > maxColors) {                       // too many colours for a GIF: reduce
+        const rgb = colors.map(h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16)));
+        const merged = medianCut(rgb, maxColors);
+        palette = [...new Set(merged)];
+        colors.forEach((h, i) => toIndex.set(h, palette.indexOf(merged[i])));
+    } else {
+        palette = colors;
+        colors.forEach((h, i) => toIndex.set(h, i));
+    }
+    const offset = hasTrans ? 1 : 0;                       // index 0 = transparent
+    const pal = (hasTrans ? ['#000000'] : []).concat(palette);
+    let bits = 1;
+    while ((1 << bits) < pal.length) bits++;
+    while (pal.length < (1 << bits)) pal.push('#000000');
+    const minCodeSize = Math.max(2, bits);
+
+    const bytes = [];
+    const u16 = (v) => bytes.push(v & 255, (v >> 8) & 255);
+    'GIF89a'.split('').forEach(ch => bytes.push(ch.charCodeAt(0)));
+    u16(W); u16(H);
+    bytes.push(0x80 | 0x70 | (bits - 1), 0, 0);
+    pal.forEach(h => bytes.push(parseInt(h.substr(1, 2), 16), parseInt(h.substr(3, 2), 16), parseInt(h.substr(5, 2), 16)));
+    if (loop) {
+        bytes.push(0x21, 0xFF, 0x0B);
+        'NETSCAPE2.0'.split('').forEach(ch => bytes.push(ch.charCodeAt(0)));
+        bytes.push(0x03, 0x01, 0x00, 0x00, 0x00);
+    }
+    const delay = Math.max(2, Math.round(100 / parseInt(fpsSlider.value, 10)));
+    for (const fl of flats) {
+        bytes.push(0x21, 0xF9, 0x04, ((hasTrans ? 2 : 1) << 2) | (hasTrans ? 1 : 0));
+        u16(delay);
+        bytes.push(0x00, 0x00);
+        bytes.push(0x2C); u16(0); u16(0); u16(W); u16(H); bytes.push(0x00);
+        const idx = new Uint8Array(W * H);
+        for (let r = 0; r < n; r++) {
+            const rowIdx = new Uint8Array(W);
+            for (let c = 0; c < n; c++) {
+                const v = fl[r][c];
+                const ci = v ? toIndex.get(v) + offset : 0;
+                for (let k = 0; k < scale; k++) rowIdx[c * scale + k] = ci;
+            }
+            for (let k = 0; k < scale; k++) idx.set(rowIdx, (r * scale + k) * W);
+        }
+        const data = lzwEncode(idx, minCodeSize);
+        bytes.push(minCodeSize);
+        for (let i = 0; i < data.length; i += 255) {
+            const chunk = data.slice(i, i + 255);
+            bytes.push(chunk.length);
+            for (const b of chunk) bytes.push(b);
+        }
+        bytes.push(0x00);
+    }
+    bytes.push(0x3B);
+    return new Uint8Array(bytes);
+}
+
+function exportGif(scale, loop, transparent) {
+    const n = gridSize;
+    const bytes = buildGif(scale, loop, transparent);
+    downloadBlobFile('pixel-animation-' + n + 'x' + n + (scale > 1 ? '-x' + scale : '') + '.gif', new Blob([bytes], { type: 'image/gif' }));
+}
 
 function formatLayerForExport(layer) {
     return layer
@@ -1175,8 +1472,6 @@ function exportCodeAs(ext, mime) {
     const blob = new Blob(['\ufeff' + buildExportCode()], { type: mime + ';charset=utf-8' });
     downloadBlobFile('sprite-studio-' + gridSize + 'x' + gridSize + '.' + ext, blob);
 }
-exportJsBtn.addEventListener('click', () => exportCodeAs('js', 'text/javascript'));
-document.getElementById('exportTxtBtn').addEventListener('click', () => exportCodeAs('txt', 'text/plain'));
 
 // ---------- Import ----------
 function isValidLayer(layer, size) {
@@ -1550,6 +1845,396 @@ window.addEventListener('drop', (e) => {
     if (isImageFile(f)) openImageImport(f);
 });
 
+// ---------- Brush size UI ----------
+const brushField = document.getElementById('brushField');
+const brushSlider = document.getElementById('brushSize');
+const brushVal = document.getElementById('brushVal');
+const brushLabel = document.getElementById('brushLabel');
+const roundBrushBox = document.getElementById('roundBrush');
+
+function syncBrushUI() {
+    const on = currentTool === 'draw' || currentTool === 'erase';
+    brushField.classList.toggle('disabled', !on);
+    brushSlider.disabled = !on;
+    roundBrushBox.disabled = !on;
+    const v = currentTool === 'erase' ? eraseSize : brushSize;
+    brushSlider.value = v;
+    brushVal.textContent = v;
+    brushLabel.textContent = currentTool === 'erase' ? 'Eraser size' : 'Brush size';
+}
+brushSlider.addEventListener('input', () => {
+    const v = parseInt(brushSlider.value, 10);
+    if (currentTool === 'erase') eraseSize = v; else brushSize = v;
+    brushVal.textContent = v;
+    renderCanvas();
+});
+roundBrushBox.addEventListener('change', renderCanvas);
+function adjustBrush(d) {
+    if (currentTool !== 'draw' && currentTool !== 'erase') return;
+    const v = Math.max(1, Math.min(16, currentBrushSize() + d));
+    if (currentTool === 'erase') eraseSize = v; else brushSize = v;
+    syncBrushUI();
+    renderCanvas();
+}
+
+// brush footprint + cursor feedback while hovering
+canvas.addEventListener('pointermove', (e) => {
+    if (isPlaying || isPanning) return;
+    if (currentTool === 'transform') {
+        if (floatSel && !tfDrag) {
+            const g = gridPos(e);
+            const hit = hitTransform(floatSel, g.x, g.y);
+            canvas.style.cursor = ({ move: 'move', rot: 'grab', nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize',
+                n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize' })[hit] || 'default';
+        }
+        return;
+    }
+    if (currentTool === 'draw' || currentTool === 'erase') {
+        const { row, col } = getCell(e);
+        hoverCell = inBounds(row, col) ? { row, col } : null;
+        if (!isDrawing) renderCanvas();
+    }
+});
+canvas.addEventListener('pointerleave', () => { if (hoverCell) { hoverCell = null; renderCanvas(); } });
+
+// ---------- Transform tool (T): move / resize / rotate / flip ----------
+const transformBar = document.getElementById('transformBar');
+const tfTip = document.getElementById('tfTip');
+
+function layerEmptyValue(layerKey) { return layerKey === 'layer1' ? WHITE : CLEAR; }
+
+function gridPos(e) {                       // pointer position in (fractional) grid units
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left - canvas.clientLeft) * (CANVAS_SIZE / canvas.clientWidth);
+    const y = (e.clientY - rect.top - canvas.clientTop) * (CANVAS_SIZE / canvas.clientHeight);
+    return { x: x / cellSize, y: y / cellSize };
+}
+function cellCssPx() { return canvas.clientWidth / gridSize; }   // on-screen size of one cell
+
+function updateTransformBar() {
+    const show = currentTool === 'transform';
+    transformBar.hidden = !show;
+    if (!show) return;
+    ['tfRotL', 'tfRotR', 'tfFlipH', 'tfFlipV', 'tfApply', 'tfCancel'].forEach(id => { document.getElementById(id).disabled = !floatSel; });
+    tfTip.textContent = floatSel
+        ? 'Drag = move · corners resize (Shift = stretch) · top dot rotates (Shift = 15° steps) · arrows nudge · Enter applies · Esc cancels'
+        : 'Drag a box around what you want to transform, or just click to grab everything on this layer.';
+}
+
+function beginFloat(r0, c0, r1, c1) {
+    const layerKey = currentLayer === 0 ? 'layer1' : 'layer2';
+    const layer = frames[currentFrameIndex][layerKey];
+    const empty = layerEmptyValue(layerKey);
+    let minR = 1e9, minC = 1e9, maxR = -1, maxC = -1;
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+        if (layer[r][c] !== empty) { minR = Math.min(minR, r); maxR = Math.max(maxR, r); minC = Math.min(minC, c); maxC = Math.max(maxC, c); }
+    }
+    if (maxR < 0) return false;                  // nothing drawn there
+    const w = maxC - minC + 1, h = maxR - minR + 1;
+    const src = Array.from({ length: h }, (_, i) => Array.from({ length: w }, (_, j) => {
+        const v = layer[minR + i][minC + j];
+        return v === empty ? null : v;
+    }));
+    saveHistory();                                // Undo restores the picture from before the transform
+    for (let r = minR; r <= maxR; r++) for (let c = minC; c <= maxC; c++) layer[r][c] = empty;
+    floatSel = { src, w, h, cx: minC + w / 2, cy: minR + h / 2, sx: 1, sy: 1, ang: 0, layerKey };
+    updateTransformBar();
+    renderCanvas();
+    return true;
+}
+
+// which grid cells the transformed selection covers (nearest-neighbour: stays crisp)
+function rasterFloat(f) {
+    const cs = Math.cos(f.ang), sn = Math.sin(f.ang);
+    const hw = Math.abs(f.w * f.sx) / 2, hh = Math.abs(f.h * f.sy) / 2;
+    const ex = Math.abs(hw * cs) + Math.abs(hh * sn), ey = Math.abs(hw * sn) + Math.abs(hh * cs);
+    const out = [];
+    for (let r = Math.floor(f.cy - ey); r <= Math.ceil(f.cy + ey); r++) {
+        for (let c = Math.floor(f.cx - ex); c <= Math.ceil(f.cx + ex); c++) {
+            const px = c + 0.5 - f.cx, py = r + 0.5 - f.cy;
+            const lx = px * cs + py * sn, ly = -px * sn + py * cs;
+            const si = Math.floor(lx / f.sx + f.w / 2), sj = Math.floor(ly / f.sy + f.h / 2);
+            if (si < 0 || sj < 0 || si >= f.w || sj >= f.h) continue;
+            const col = f.src[sj][si];
+            if (col) out.push([r, c, col]);
+        }
+    }
+    return out;
+}
+
+function commitFloat() {
+    if (!floatSel) return;
+    const f = floatSel;
+    const layer = frames[currentFrameIndex][f.layerKey];
+    for (const [r, c, col] of rasterFloat(f)) if (inBounds(r, c)) layer[r][c] = col;
+    floatSel = null; tfDrag = null;
+    updateTransformBar();
+    renderCanvas();
+    renderTimelineThumbs();
+}
+function cancelFloat() {
+    if (!floatSel) return;
+    floatSel = null; tfDrag = null;
+    const snap = undoStack.pop();
+    if (snap) applySnapshot(snap);
+    updateTransformBar();
+    renderCanvas();
+}
+
+// keep pixel-perfect when the result is axis-aligned: put the box on cell edges
+function snapFloat(f) {
+    const q = Math.round(f.ang / (Math.PI / 2));
+    const aligned = Math.abs(f.ang - q * Math.PI / 2) < 1e-6;
+    if (aligned) {
+        const odd = Math.abs(q) % 2 === 1;
+        const we = Math.abs(odd ? f.h * f.sy : f.w * f.sx), he = Math.abs(odd ? f.w * f.sx : f.h * f.sy);
+        if (Math.abs(we - Math.round(we)) < 1e-6 && Math.abs(he - Math.round(he)) < 1e-6) {
+            f.cx = Math.round(f.cx - we / 2) + we / 2;
+            f.cy = Math.round(f.cy - he / 2) + he / 2;
+            return;
+        }
+    }
+    f.cx = Math.round(f.cx * 2) / 2;
+    f.cy = Math.round(f.cy * 2) / 2;
+}
+
+const HANDLE_DIRS = { nw: [-1, -1], n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0] };
+
+function floatToGrid(f, lx, ly) {
+    const cs = Math.cos(f.ang), sn = Math.sin(f.ang);
+    return { x: f.cx + lx * cs - ly * sn, y: f.cy + lx * sn + ly * cs };
+}
+function tfHandles(f) {
+    const hw = Math.abs(f.w * f.sx) / 2, hh = Math.abs(f.h * f.sy) / 2;
+    const list = [];
+    for (const id in HANDLE_DIRS) {
+        const [hx, hy] = HANDLE_DIRS[id];
+        const p = floatToGrid(f, hx * hw, hy * hh);
+        list.push({ id, x: p.x, y: p.y });
+    }
+    const rp = floatToGrid(f, 0, -hh - 22 / cellCssPx());
+    list.unshift({ id: 'rot', x: rp.x, y: rp.y });
+    return list;
+}
+function hitTransform(f, gx, gy) {
+    // hit areas shrink on small selections so you can still grab the body to move it
+    const cell = cellCssPx();
+    const minSide = Math.min(Math.abs(f.w * f.sx), Math.abs(f.h * f.sy)) * cell;      // on-screen px
+    const tolRot = 10 / cell, tolCorner = Math.min(10, 0.3 * minSide) / cell, tolEdge = Math.min(7, 0.2 * minSide) / cell;
+    for (const h of tfHandles(f)) {
+        const tol = h.id === 'rot' ? tolRot : (h.id.length === 2 ? tolCorner : tolEdge);
+        if (Math.hypot(gx - h.x, gy - h.y) <= tol) return h.id;
+    }
+    const cs = Math.cos(f.ang), sn = Math.sin(f.ang);
+    const px = gx - f.cx, py = gy - f.cy;
+    const lx = px * cs + py * sn, ly = -px * sn + py * cs;
+    if (Math.abs(lx) <= Math.abs(f.w * f.sx) / 2 && Math.abs(ly) <= Math.abs(f.h * f.sy) / 2) return 'move';
+    return null;
+}
+
+function transformDown(e) {
+    const g = gridPos(e);
+    if (floatSel) {
+        const hit = hitTransform(floatSel, g.x, g.y);
+        if (!hit) { commitFloat(); return; }                 // click outside = apply
+        tfDrag = { kind: hit, g0: g, st0: { cx: floatSel.cx, cy: floatSel.cy, sx: floatSel.sx, sy: floatSel.sy, ang: floatSel.ang } };
+        canvas.setPointerCapture(e.pointerId);
+        return;
+    }
+    const cl = v => Math.max(0, Math.min(gridSize - 1, Math.floor(v)));
+    marquee = { r0: cl(g.y), c0: cl(g.x), r1: cl(g.y), c1: cl(g.x), g0: g, moved: false };
+    canvas.setPointerCapture(e.pointerId);
+    renderCanvas();
+}
+
+function transformMove(e) {
+    const g = gridPos(e);
+    if (tfDrag) {
+        const f = floatSel, st = tfDrag.st0, kind = tfDrag.kind;
+        if (kind === 'move') {
+            f.cx = st.cx + (g.x - tfDrag.g0.x);
+            f.cy = st.cy + (g.y - tfDrag.g0.y);
+            snapFloat(f);
+        } else if (kind === 'rot') {
+            const angOf = p => Math.atan2(p.x - st.cx, -(p.y - st.cy));
+            let a = st.ang + (angOf(g) - angOf(tfDrag.g0));
+            const step = Math.PI / 12;
+            if (e.shiftKey) a = Math.round(a / step) * step;
+            const q = Math.round(a / (Math.PI / 2));
+            if (Math.abs(a - q * Math.PI / 2) < 0.07) a = q * Math.PI / 2;   // magnet at 90° multiples
+            f.ang = a;
+        } else {
+            const [hx, hy] = HANDLE_DIRS[kind];
+            const cs = Math.cos(st.ang), sn = Math.sin(st.ang);
+            const plx = (g.x - st.cx) * cs + (g.y - st.cy) * sn;
+            const ply = -(g.x - st.cx) * sn + (g.y - st.cy) * cs;
+            const W0 = Math.abs(f.w * st.sx), H0 = Math.abs(f.h * st.sy);
+            const Ax = -hx * W0 / 2, Ay = -hy * H0 / 2;          // fixed (opposite) edge
+            let Wn = W0, Hn = H0;
+            if (hx !== 0) Wn = Math.max(1, hx * (plx - Ax));
+            if (hy !== 0) Hn = Math.max(1, hy * (ply - Ay));
+            if (hx !== 0 && hy !== 0 && !e.shiftKey) {            // corners keep proportions
+                const r = Math.max(0.05, (Wn / W0 + Hn / H0) / 2);
+                Wn = W0 * r; Hn = H0 * r;
+            }
+            const clx = hx !== 0 ? Ax + hx * Wn / 2 : 0, cly = hy !== 0 ? Ay + hy * Hn / 2 : 0;
+            f.cx = st.cx + clx * cs - cly * sn;
+            f.cy = st.cy + clx * sn + cly * cs;
+            f.sx = (st.sx < 0 ? -1 : 1) * Wn / f.w;
+            f.sy = (st.sy < 0 ? -1 : 1) * Hn / f.h;
+        }
+        renderCanvas();
+        return;
+    }
+    if (marquee) {
+        const cl = v => Math.max(0, Math.min(gridSize - 1, Math.floor(v)));
+        marquee.r1 = cl(g.y); marquee.c1 = cl(g.x);
+        if (Math.hypot(g.x - marquee.g0.x, g.y - marquee.g0.y) > 0.8) marquee.moved = true;
+        renderCanvas();
+    }
+}
+
+function transformUp() {
+    if (tfDrag) {
+        if (tfDrag.kind === 'rot') snapFloat(floatSel);
+        tfDrag = null;
+        renderCanvas();
+        return;
+    }
+    if (marquee) {
+        const m = marquee;
+        marquee = null;
+        const r0 = Math.min(m.r0, m.r1), r1 = Math.max(m.r0, m.r1), c0 = Math.min(m.c0, m.c1), c1 = Math.max(m.c0, m.c1);
+        if (m.moved) beginFloat(r0, c0, r1, c1);
+        else beginFloat(0, 0, gridSize - 1, gridSize - 1);     // plain click = whole layer
+        renderCanvas();
+    }
+}
+
+function drawFloatOverlay() {
+    const f = floatSel;
+    ctx.globalAlpha = 1;
+    for (const [r, c, col] of rasterFloat(f)) {
+        if (!inBounds(r, c)) continue;
+        ctx.fillStyle = col;
+        ctx.fillRect(c * cellSize, r * cellSize, cellSize, cellSize);
+    }
+    const toPx = p => [p.x * cellSize, p.y * cellSize];
+    const hw = Math.abs(f.w * f.sx) / 2, hh = Math.abs(f.h * f.sy) / 2;
+    const corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => toPx(floatToGrid(f, x, y)));
+    const k = CANVAS_SIZE / canvas.clientWidth;               // internal px per screen px
+    ctx.lineWidth = 2 * k;
+    ctx.strokeStyle = '#00bcd4';
+    ctx.setLineDash([6 * k, 4 * k]);
+    ctx.beginPath();
+    corners.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const handles = tfHandles(f);
+    const top = toPx(floatToGrid(f, 0, -hh)), rot = handles[0];
+    ctx.beginPath(); ctx.moveTo(top[0], top[1]); ctx.lineTo(rot.x * cellSize, rot.y * cellSize); ctx.stroke();
+    for (const h of handles) {
+        const hs = (h.id === 'rot' ? 5.5 : 4.5) * k;
+        ctx.fillStyle = h.id === 'rot' ? '#00bcd4' : '#ffffff';
+        ctx.strokeStyle = '#003c44';
+        ctx.lineWidth = 1.5 * k;
+        if (h.id === 'rot') { ctx.beginPath(); ctx.arc(h.x * cellSize, h.y * cellSize, hs, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+        else { ctx.fillRect(h.x * cellSize - hs, h.y * cellSize - hs, hs * 2, hs * 2); ctx.strokeRect(h.x * cellSize - hs, h.y * cellSize - hs, hs * 2, hs * 2); }
+    }
+}
+function drawMarquee() {
+    const m = marquee;
+    const r0 = Math.min(m.r0, m.r1), r1 = Math.max(m.r0, m.r1), c0 = Math.min(m.c0, m.c1), c1 = Math.max(m.c0, m.c1);
+    const k = CANVAS_SIZE / canvas.clientWidth;
+    ctx.fillStyle = 'rgba(0,188,212,0.18)';
+    ctx.fillRect(c0 * cellSize, r0 * cellSize, (c1 - c0 + 1) * cellSize, (r1 - r0 + 1) * cellSize);
+    ctx.strokeStyle = '#00bcd4'; ctx.lineWidth = 2 * k; ctx.setLineDash([6 * k, 4 * k]);
+    ctx.strokeRect(c0 * cellSize, r0 * cellSize, (c1 - c0 + 1) * cellSize, (r1 - r0 + 1) * cellSize);
+    ctx.setLineDash([]);
+}
+
+document.getElementById('tfApply').addEventListener('click', commitFloat);
+document.getElementById('tfCancel').addEventListener('click', cancelFloat);
+function tfRotate(dir) { if (!floatSel) return; floatSel.ang += dir * Math.PI / 2; snapFloat(floatSel); renderCanvas(); }
+document.getElementById('tfRotL').addEventListener('click', () => tfRotate(-1));
+document.getElementById('tfRotR').addEventListener('click', () => tfRotate(1));
+document.getElementById('tfFlipH').addEventListener('click', () => { if (floatSel) { floatSel.sx *= -1; snapFloat(floatSel); renderCanvas(); } });
+document.getElementById('tfFlipV').addEventListener('click', () => { if (floatSel) { floatSel.sy *= -1; snapFloat(floatSel); renderCanvas(); } });
+
+// Any other button / menu you click finishes the transform first (Undo cancels it instead).
+document.addEventListener('click', (e) => {
+    if (!floatSel) return;
+    const t = e.target;
+    if (!t.closest || t.closest('#transformBar') || t.closest('#pixelCanvas') || t.closest('.zoom-bar') || t.id === 'transformTool') return;
+    if (t.matches('input[type=color], input[type=range]')) return;
+    if (t.closest('#undoBtn')) { e.stopPropagation(); e.preventDefault(); cancelFloat(); return; }
+    if (t.closest('button, select, input, label, .frame-thumb')) commitFloat();
+}, true);
+
+// ---------- Export dialog ----------
+const exportModal = document.getElementById('exportModal');
+const expFormat = document.getElementById('expFormat');
+const expScale = document.getElementById('expScale');
+const expLoop = document.getElementById('expLoop');
+const expGifAlpha = document.getElementById('expGifAlpha');
+
+function closeExportModal() { exportModal.hidden = true; }
+
+function fillScaleOptions(format) {
+    const options = [1, 2, 4, 8, 12, 16, 24, 32, 48, 64].filter(s => gridSize * s <= 1024);
+    expScale.innerHTML = '';
+    options.forEach(s => {
+        const o = document.createElement('option');
+        o.value = String(s);
+        o.textContent = '×' + s + '  (' + gridSize * s + ' × ' + gridSize * s + ' px)';
+        expScale.appendChild(o);
+    });
+    // PNG defaults to the real pixel size; GIF to roughly 512 px so it is easy to see
+    let pick = 1;
+    if (format === 'gif') pick = options.filter(s => gridSize * s <= 512).pop() || 1;
+    expScale.value = String(pick);
+}
+
+function refreshExportModal(formatChanged) {
+    const f = expFormat.value;
+    const isImg = f === 'png' || f === 'pngt' || f === 'gif';
+    document.getElementById('expScaleRow').style.display = isImg ? '' : 'none';
+    document.getElementById('expLoopRow').style.display = f === 'gif' ? '' : 'none';
+    document.getElementById('expGifAlphaRow').style.display = f === 'gif' ? '' : 'none';
+    if (isImg && formatChanged) fillScaleOptions(f);
+    const note = document.getElementById('expNote');
+    const fps = parseInt(fpsSlider.value, 10);
+    note.textContent = ({
+        png: 'Exports the frame you are looking at, background included.',
+        pngt: 'Exports the frame you are looking at with the background removed.',
+        gif: frames.length + ' frame' + (frames.length === 1 ? '' : 's') + ' at ' + fps + ' FPS (change FPS under the timeline).',
+        js: 'All ' + frames.length + ' frame(s) as JavaScript, with a small render function.',
+        txt: 'All ' + frames.length + ' frame(s). You can import this file back into the studio.'
+    })[f];
+}
+expFormat.addEventListener('change', () => refreshExportModal(true));
+document.getElementById('exportMainBtn').addEventListener('click', () => {
+    expFormat.value = 'png';
+    refreshExportModal(true);
+    exportModal.hidden = false;
+});
+document.getElementById('expCancel').addEventListener('click', closeExportModal);
+exportModal.addEventListener('pointerdown', (e) => { if (e.target === exportModal) closeExportModal(); });
+document.getElementById('expGo').addEventListener('click', () => {
+    const f = expFormat.value;
+    const scale = parseInt(expScale.value, 10) || 1;
+    const loop = expLoop.checked, alpha = expGifAlpha.checked;
+    closeExportModal();
+    setTimeout(() => {
+        if (f === 'png') exportPng(false, scale);
+        else if (f === 'pngt') exportPng(true, scale);
+        else if (f === 'gif') exportGif(scale, loop, alpha);
+        else if (f === 'js') exportCodeAs('js', 'text/javascript');
+        else exportCodeAs('txt', 'text/plain');
+    }, 30);
+});
+
 // ---------- Canvas size / full screen ----------
 let viewMode = 'normal';
 const viewButtons = {
@@ -1600,6 +2285,7 @@ fpsSlider.addEventListener('input', restartPreview);
 // ---------- Boot ----------
 initStudio();
 initPaletteSystem();
+syncBrushUI();
 restartPreview();
 </script>
 </body>
